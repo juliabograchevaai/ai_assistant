@@ -1,0 +1,21 @@
+.DS_Store
+
+# Node / backend
+backend/node_modules/
+backend/.env
+backend/.env.*
+backend/data/
+backend/*.log
+backend/backend.log
+
+# Vercel local state
+backend/.vercel/
+
+# Xcode build artifacts
+DerivedData/
+*.xcuserstate
+*.xcworkspace/xcuserdata/
+*.xcodeproj/xcuserdata/
+
+# SwiftPM
+.build/
