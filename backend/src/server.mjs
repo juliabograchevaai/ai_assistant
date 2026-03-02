@@ -5,6 +5,7 @@ import { analyzeContent, translateTexts } from "./openaiClient.mjs";
 import { extractIncomingTextMessages, isWhatsAppConfigured, sendWhatsAppText } from "./whatsappClient.mjs";
 import { listRecordsByPhone, saveAnalysisRecord } from "./recordStore.mjs";
 import { normalizePhoneNumber } from "./phoneUtils.mjs";
+import { getPhoneProfile, upsertPhoneProfile } from "./profileStore.mjs";
 
 const PORT = Number(process.env.PORT || 8787);
 const HOST = process.env.HOST || "127.0.0.1";
@@ -68,6 +69,15 @@ function detectLanguageFromCommand(text) {
   if (normalized.startsWith("/lang ru")) return "Russian";
   if (normalized.startsWith("/lang he")) return "Hebrew";
   return null;
+}
+
+function normalizePreferredLanguage(value) {
+  const raw = String(value || "").trim().toLowerCase();
+  if (!raw) return "";
+  if (raw === "russian" || raw === "русский") return "Russian";
+  if (raw === "english" || raw === "английский") return "English";
+  if (raw === "hebrew" || raw === "עברית" || raw === "иврит") return "Hebrew";
+  return String(value || "").trim();
 }
 
 function cleanMessageText(text) {
@@ -204,9 +214,11 @@ function formatWhatsAppResult(result, targetLanguage) {
 }
 
 async function processIncomingWhatsAppMessage(message) {
+  const profile = await getPhoneProfile(message.from);
   const targetLanguage =
     detectLanguageFromCommand(message.text) ||
-    process.env.WHATSAPP_DEFAULT_LANGUAGE?.trim() ||
+    (profile ? normalizePreferredLanguage(profile.preferredLanguage) : "") ||
+    normalizePreferredLanguage(process.env.WHATSAPP_DEFAULT_LANGUAGE?.trim()) ||
     "Russian";
   const cleanedText = cleanMessageText(message.text);
 
@@ -340,6 +352,16 @@ async function handleTranslate(req, res) {
   sendJSON(res, 200, { translations });
 }
 
+async function handleProfileUpsert(req, res) {
+  const body = await readJSONBody(req);
+  const phone = normalizePhoneNumber(body.phone || "");
+  const preferredLanguage = normalizePreferredLanguage(body.preferredLanguage) || "Russian";
+  if (!phone) return badRequest(res, "Field 'phone' is required");
+
+  const profile = await upsertPhoneProfile({ phone, preferredLanguage });
+  return sendJSON(res, 200, { profile });
+}
+
 export async function handleRequest(req, res) {
   try {
     const url = routeURL(req);
@@ -398,6 +420,10 @@ export async function handleRequest(req, res) {
 
     if (req.method === "GET" && url.pathname === "/v1/records") {
       return await handleRecordsList(req, res, url);
+    }
+
+    if (req.method === "POST" && url.pathname === "/v1/profile/upsert") {
+      return await handleProfileUpsert(req, res);
     }
 
     return sendJSON(res, 404, { error: "Not found" });

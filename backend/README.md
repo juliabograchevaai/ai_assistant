@@ -8,6 +8,7 @@ Node.js backend for AI analysis and translation.
 - `POST /v1/translate`
 - `POST /v1/analyze`
 - `GET /v1/records?phone=+15551234567`
+- `POST /v1/profile/upsert`
 - `GET /webhook` (WhatsApp verification)
 - `POST /webhook` (WhatsApp incoming messages)
 
@@ -111,6 +112,8 @@ If you later connect a repo, you can import it in Vercel and keep auto-deploys o
 
 - If iOS app calls `POST /v1/analyze` with `ownerPhone`, backend also stores that digest.
 - WhatsApp webhook digests are stored with sender phone automatically.
+- If iOS app calls `POST /v1/profile/upsert`, backend stores preferred language per phone.
+- WhatsApp replies resolve language by: `/lang` command -> phone profile language -> backend default language.
 - iOS client can fetch combined history via `GET /v1/records?phone=<normalized phone>`.
 - Storage is local JSON file: `backend/data/records.json` (MVP only).
 

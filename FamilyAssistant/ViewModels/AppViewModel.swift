@@ -12,6 +12,7 @@ final class AppViewModel: ObservableObject {
     private let store: LocalStore
     private let analyzer: AnalysisServicing
     private let remoteRecordsService = RemoteRecordsService()
+    private let remoteProfileService = RemoteProfileService()
 
     init(store: LocalStore = LocalStore(), analyzer: AnalysisServicing = BackendAnalysisService()) {
         self.store = store
@@ -28,6 +29,9 @@ final class AppViewModel: ObservableObject {
         let normalized = AppViewModel.normalizedProfile(updated)
         profile = normalized
         store.saveProfile(normalized)
+        Task {
+            await syncProfileToBackend()
+        }
     }
 
     func analyze(input: AnalysisInput) async {
@@ -101,6 +105,21 @@ final class AppViewModel: ObservableObject {
             mergeRemoteRecords(remote)
         } catch {
             // Best-effort sync only. UI continues to work with local data.
+        }
+    }
+
+    func syncProfileToBackend() async {
+        guard let baseURL = BackendConfig.baseURL else { return }
+        let phone = PhoneNumberSupport.normalize(profile.phoneNumber)
+        guard !phone.isEmpty else { return }
+        do {
+            try await remoteProfileService.upsertProfile(
+                phone: phone,
+                preferredLanguage: profile.preferredLanguage,
+                baseURL: baseURL
+            )
+        } catch {
+            // Keep profile local-first; backend sync is best-effort.
         }
     }
 
