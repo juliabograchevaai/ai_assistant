@@ -2,7 +2,9 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { normalizePhoneNumber } from "./phoneUtils.mjs";
 
-const DATA_DIR = path.resolve(process.cwd(), "data");
+const DATA_DIR =
+  process.env.DATA_DIR?.trim() ||
+  (process.env.VERCEL ? "/tmp/family-assistant-data" : path.resolve(process.cwd(), "data"));
 const PROFILES_FILE = path.join(DATA_DIR, "profiles.json");
 
 async function loadAll() {

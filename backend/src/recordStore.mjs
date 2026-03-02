@@ -3,7 +3,9 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { normalizePhoneNumber } from "./phoneUtils.mjs";
 
-const DATA_DIR = path.resolve(process.cwd(), "data");
+const DATA_DIR =
+  process.env.DATA_DIR?.trim() ||
+  (process.env.VERCEL ? "/tmp/family-assistant-data" : path.resolve(process.cwd(), "data"));
 const RECORDS_FILE = path.join(DATA_DIR, "records.json");
 
 async function loadAll() {
