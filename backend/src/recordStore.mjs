@@ -57,7 +57,8 @@ export async function saveAnalysisRecord({
   clientRecordID = null,
   providerMessageID = null,
   input,
-  analysis
+  analysis,
+  analysisMeta = null
 }) {
   const normalizedPhone = normalizePhoneNumber(phone);
   if (!normalizedPhone) return null;
@@ -90,7 +91,17 @@ export async function saveAnalysisRecord({
       clarificationQuestions: Array.isArray(analysis?.clarificationQuestions)
         ? analysis.clarificationQuestions.map((x) => normalizeText(x)).filter(Boolean)
         : []
-    }
+    },
+    analysisMeta:
+      analysisMeta && typeof analysisMeta === "object"
+        ? {
+            path: normalizeText(analysisMeta.path),
+            confidenceAvg: Number(analysisMeta.confidenceAvg || 0),
+            cacheUsed: Boolean(analysisMeta.cacheUsed),
+            candidateCount: Number(analysisMeta.candidateCount || 0),
+            uncertainCount: Number(analysisMeta.uncertainCount || 0)
+          }
+        : null
   };
 
   all.push(record);

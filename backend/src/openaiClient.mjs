@@ -6,6 +6,11 @@ const ANALYZE_OUTPUT_SHAPE = {
   bringBuyItems: [{ text: "string", dueDateText: "string", child: "string or null", source: "string" }],
   clarificationQuestions: ["string"]
 };
+const REFINE_OUTPUT_SHAPE = {
+  summary: ["string"],
+  actionItems: [{ text: "string", dueDateText: "string", source: "string" }],
+  deadlines: [{ text: "string", dueDateText: "string", source: "string" }]
+};
 
 function assertAPIKey() {
   if (!process.env.OPENAI_API_KEY || !process.env.OPENAI_API_KEY.trim()) {
@@ -14,32 +19,52 @@ function assertAPIKey() {
   return process.env.OPENAI_API_KEY.trim();
 }
 
+function delay(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 async function postChatCompletion(messages, { model = "gpt-4.1-mini", temperature = 0.2 } = {}) {
   const apiKey = assertAPIKey();
-  const response = await fetch(OPENAI_URL, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${apiKey}`
-    },
-    body: JSON.stringify({
-      model,
-      temperature,
-      messages
-    })
-  });
+  let lastError = null;
 
-  const payload = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    const reason = payload?.error?.message || `OpenAI request failed with ${response.status}`;
-    throw new Error(reason);
-  }
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 25000);
+      const response = await fetch(OPENAI_URL, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${apiKey}`
+        },
+        body: JSON.stringify({
+          model,
+          temperature,
+          messages
+        }),
+        signal: controller.signal
+      });
+      clearTimeout(timer);
 
-  const text = payload?.choices?.[0]?.message?.content;
-  if (!text || typeof text !== "string") {
-    throw new Error("OpenAI returned empty response");
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        const reason = payload?.error?.message || `OpenAI request failed with ${response.status}`;
+        throw new Error(reason);
+      }
+
+      const text = payload?.choices?.[0]?.message?.content;
+      if (!text || typeof text !== "string") {
+        throw new Error("OpenAI returned empty response");
+      }
+      return text;
+    } catch (error) {
+      lastError = error;
+      if (attempt < 3) {
+        await delay(350 * attempt);
+      }
+    }
   }
-  return text;
+  throw lastError || new Error("OpenAI request failed");
 }
 
 function safeParseJSON(text, fallback = null) {
@@ -160,4 +185,52 @@ export async function analyzeContent({ prompt, text, targetLanguage, childNames 
     throw new Error("Analyze output is not valid JSON");
   }
   return parsed;
+}
+
+export async function refineCandidates({ candidates, targetLanguage, childNames }) {
+  const lines = Array.isArray(candidates)
+    ? candidates
+        .map((x) => String(x?.text || "").trim())
+        .filter(Boolean)
+        .slice(0, 12)
+    : [];
+  if (lines.length === 0) {
+    return { summary: [], actionItems: [], deadlines: [] };
+  }
+
+  const messages = [
+    {
+      role: "system",
+      content:
+        "You refine uncertain school chat lines into structured output. Return only strict JSON." +
+        " Keep outputs short and factual. Do not duplicate same idea across blocks." +
+        " If line has explicit day/time, classify as deadlines (events)."
+    },
+    {
+      role: "user",
+      content:
+        `Output language: ${targetLanguage}\n` +
+        `Children context: ${JSON.stringify(childNames || [])}\n` +
+        "Classify each line into one of: summary (info only), actionItems (tasks), deadlines (events with day/time).\n" +
+        "Rules:\n" +
+        "- No overlap/duplicates between arrays.\n" +
+        "- Keep time words from source (e.g. tomorrow, 16:00).\n" +
+        "- If uncertain, put into summary.\n" +
+        "Return JSON shape:\n" +
+        JSON.stringify(REFINE_OUTPUT_SHAPE, null, 2) +
+        `\nInput lines:\n${JSON.stringify(lines)}`
+    }
+  ];
+
+  const raw = await postChatCompletion(messages, { temperature: 0 });
+  const parsed = safeParseJSON(raw, null);
+  if (!parsed || typeof parsed !== "object") {
+    throw new Error("Refine output is not valid JSON");
+  }
+
+  return {
+    summary: Array.isArray(parsed.summary) ? parsed.summary : [],
+    actionItems: Array.isArray(parsed.actionItems) ? parsed.actionItems : [],
+    deadlines: Array.isArray(parsed.deadlines) ? parsed.deadlines : []
+  };
 }
